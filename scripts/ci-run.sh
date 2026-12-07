@@ -5,6 +5,10 @@
 # every Webship repo on each platform. This script is how they run: by hand
 # (REPOS=...) or in turn (ROTATE=n: n repos a day, the next ones each day).
 #
+# Bitbucket: Pipelines stays off on the mirrors, so a mirror push never starts
+# one. This script switches it on to start a run, waits for the run, and
+# switches it off again.
+#
 # Environment:
 #   PLATFORM              gitlab | bitbucket
 #   REPOS                 space-separated names; empty = rotation
@@ -58,6 +62,11 @@ d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d.get(k) if isinstance(d, dict) else None
 print("" if d is None else d)' "$1"; }
 
+pipelines_switch() { # name true|false
+  local r; r=$(api PUT "/repositories/$BITBUCKET_WORKSPACE/$1/pipelines_config" "{\"enabled\":$2}")
+  [ "$(code_of "$r")" = 200 ] || echo "bitbucket pipelines $1 -> $2: HTTP $(code_of "$r")" >&2
+}
+
 # The repos that carry the CI file on their GitHub default branch.
 gh repo list "$ORG" --limit 2000 --visibility public --no-archived \
   --json name,isEmpty,defaultBranchRef \
@@ -85,16 +94,18 @@ while IFS=$'\t' read -r n def; do
     r=$(api POST "/projects/${GITLAB_GROUP}%2F${n}/pipeline" "{\"ref\":\"$def\"}")
     id=$(body_of "$r" | field id); url=$(body_of "$r" | field web_url)
   else
+    pipelines_switch "$n" true
     r=$(api POST "/repositories/$BITBUCKET_WORKSPACE/$n/pipelines/" "{\"target\":{\"type\":\"pipeline_ref_target\",\"ref_type\":\"branch\",\"ref_name\":\"$def\",\"selector\":{\"type\":\"custom\",\"pattern\":\"checks\"}}}")
     id=$(body_of "$r" | field uuid | sed 's/{/%7B/; s/}/%7D/'); num=$(body_of "$r" | field build_number)
     url="https://bitbucket.org/$BITBUCKET_WORKSPACE/$n/pipelines/results/$num"
   fi
   if [ -z "$id" ]; then
     echo "| $n | $PLATFORM | — | start failed: HTTP $(code_of "$r") $(body_of "$r" | head -c 200 | tr '\n|' '  ') |" >> "$WORK/table"
+    [ "$PLATFORM" = bitbucket ] && pipelines_switch "$n" false
     FAILED=1; continue
   fi
   result=started
-  if [ "$WAIT" = 1 ]; then
+  if [ "$WAIT" = 1 ] || [ "$PLATFORM" = bitbucket ]; then
     for _ in $(seq 1 90); do
       sleep 20
       if [ "$PLATFORM" = gitlab ]; then
@@ -106,6 +117,7 @@ while IFS=$'\t' read -r n def; do
         result=$(field state.name <<<"$s")
       fi
     done
+    [ "$PLATFORM" = bitbucket ] && pipelines_switch "$n" false
     case "$result" in success|SUCCESSFUL) ;; *) FAILED=1 ;; esac
   fi
   echo "| $n | $PLATFORM | $url | $result |" >> "$WORK/table"

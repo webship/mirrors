@@ -23,7 +23,8 @@ Daily at 03:17 UTC, and by hand from the Actions tab (repos, targets, dry run).
   a ref the target has and GitHub does not stays.
 - Tags and release branches (the default branch, every `<n>.x`) are never forced: a rejection there is reported.
   Issue branches are forced, because GitHub rebases them.
-- A mirror push never starts a pipeline: GitLab gets `-o ci.skip`; Bitbucket Pipelines is switched off for the push.
+- A mirror push never starts a pipeline: GitLab gets `-o ci.skip`; Bitbucket Pipelines stays off on the mirrors
+  (Bitbucket reads a push after it returns), and `scripts/ci-run.sh` switches it on only for a run it starts.
 
 ## CI on the mirrors
 

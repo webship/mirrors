@@ -11,6 +11,9 @@
 # wrote to a mirror, and the run reports it. Other branches (issue branches,
 # which GitHub rebases) are pushed with force.
 #
+# No mirror push starts a pipeline: GitLab pushes carry -o ci.skip, and
+# Bitbucket Pipelines stays switched off on the mirrors (see ci-run.sh).
+#
 # Environment:
 #   GITLAB_TOKEN           personal access token (api, write_repository) of a member of GITLAB_GROUP
 #   BITBUCKET_TOKEN        Atlassian API token with Bitbucket scopes
@@ -181,11 +184,12 @@ push_target() { # name platform url default_branch
   fi
   local opts=()
   [ "$p" = gitlab ] && opts=(-o ci.skip)
-  # A push must not start a Bitbucket pipeline: switch Pipelines off for the push.
+  # A push must not start a Bitbucket pipeline. Bitbucket reads a push after the
+  # push returns, so Pipelines stays off on the mirrors; ci-run.sh switches it on
+  # only to start a run and off again when the run ends.
   [ "$p" = bitbucket ] && bitbucket_pipelines "$n" false > /dev/null
   mapfile -t specs < "$WORK/$n.$p.specs"
   out=$(git_ -C "$WORK/$n.git" push --porcelain "${opts[@]}" "$url" "${specs[@]}" 2>&1); rc=$?
-  [ "$p" = bitbucket ] && bitbucket_pipelines "$n" true > /dev/null
   local rejected; rejected=$(grep -E '^!' <<<"$out" | awk '{print $2}' | tr '\n' ' ')
   if [ $rc -eq 0 ]; then
     echo "| $n | $p | pushed $count refs |" >> "$WORK/table"
