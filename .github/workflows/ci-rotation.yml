@@ -1,0 +1,87 @@
+name: ci-rotation
+
+# Starts the checks pipeline of the mirrored repos on gitlab.com and bitbucket.org.
+# The CI files never run on a push; this is their schedule, and the way to run them by hand.
+# Budget: gitlab.com Free has 400 compute minutes a month, Bitbucket Free 50 build minutes.
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'gitlab or bitbucket'
+        required: true
+        default: 'gitlab'
+        type: choice
+        options: ['gitlab', 'bitbucket']
+      repos:
+        description: 'Repo names, space-separated'
+        required: true
+      wait:
+        description: 'Wait for the pipelines and fail when one fails'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-rotation-${{ inputs.platform || 'schedule' }}
+  cancel-in-progress: false
+
+jobs:
+  by-hand:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start the pipelines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}
+          BITBUCKET_TOKEN: ${{ secrets.MIRROR_BITBUCKET_TOKEN }}
+          BITBUCKET_EMAIL: ${{ secrets.MIRROR_BITBUCKET_EMAIL }}
+          GITLAB_GROUP: ${{ vars.MIRROR_GITLAB_GROUP || 'webship' }}
+          BITBUCKET_WORKSPACE: ${{ vars.MIRROR_BITBUCKET_WORKSPACE || 'webshipco' }}
+          PLATFORM: ${{ inputs.platform }}
+          REPOS: ${{ inputs.repos }}
+          WAIT: ${{ inputs.wait && '1' || '0' }}
+        run: bash scripts/ci-run.sh
+
+  rotation:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # About 4 x 2 min x 30 days = 240 of the 400 gitlab.com minutes.
+          - platform: gitlab
+            rotate: 4
+            every: 1
+          # About 1 x 1.5 min x 15 days = 23 of the 50 Bitbucket minutes.
+          - platform: bitbucket
+            rotate: 1
+            every: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start today's pipelines
+        if: contains(vars.MIRROR_CI_PLATFORMS || 'gitlab bitbucket', matrix.platform)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}
+          BITBUCKET_TOKEN: ${{ secrets.MIRROR_BITBUCKET_TOKEN }}
+          BITBUCKET_EMAIL: ${{ secrets.MIRROR_BITBUCKET_EMAIL }}
+          GITLAB_GROUP: ${{ vars.MIRROR_GITLAB_GROUP || 'webship' }}
+          BITBUCKET_WORKSPACE: ${{ vars.MIRROR_BITBUCKET_WORKSPACE || 'webshipco' }}
+          PLATFORM: ${{ matrix.platform }}
+          ROTATE: ${{ matrix.rotate }}
+          EVERY: ${{ matrix.every }}
+        run: bash scripts/ci-run.sh

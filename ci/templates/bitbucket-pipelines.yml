@@ -1,0 +1,13 @@
+# Bitbucket Pipelines for the bitbucket.org mirror of github.com/webship/{{REPO}}.
+# Runs only by hand or on a schedule (the custom pipeline "checks"), never on a push.
+image: node:24
+
+pipelines:
+  custom:
+    checks:
+      - step:
+          name: Checks on Node 24
+          script:
+            - export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+            - {{INSTALL}}
+{{RUNS}}

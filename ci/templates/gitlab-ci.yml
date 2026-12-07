@@ -1,0 +1,10 @@
+# GitLab CI for the gitlab.com mirror of github.com/webship/{{REPO}}.
+# Runs only on a schedule or by hand, never on a push. The job lives in the shared
+# template: github.com/webship/mirrors, ci/gitlab/checks.yml.
+include:
+  - project: webship/mirrors
+    ref: 1.0.x
+    file: ci/gitlab/checks.yml
+
+variables:
+  WEBSHIP_CHECKS: "{{CHECKS}}"
