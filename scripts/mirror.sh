@@ -27,6 +27,9 @@
 #   TARGETS                "gitlab bitbucket", or one of them
 #   DRY_RUN                1 = report what would change, write nothing
 #
+# On gitlab.com the token's user (the Webship account) also stars every project
+# and sets its notification level to watch, about one project per 15 seconds.
+#
 # Secrets never reach a command line: git reads them through GIT_ASKPASS, curl
 # through config and header files in a 0700 work folder that is removed at exit.
 
@@ -109,6 +112,25 @@ gitlab_ensure() { # name default_branch -> 0 ready, 1 failed
     echo "gitlab lookup $n: HTTP $c"; return 1
   fi
 }
+# The Webship GitLab account (the token's user) stars and watches every project
+# of the group, paced: a project that needed a change is followed by a pause.
+GITLAB_FOLLOW_PAUSE=${GITLAB_FOLLOW_PAUSE:-15}
+gitlab_follow() { # name
+  [ "$DRY_RUN" = 1 ] && return 0
+  local n=$1 r c changed=0 level
+  r=$(gl_api POST "/projects/${GITLAB_GROUP}%2F${n}/star"); c=$(code_of "$r")
+  case "$c" in 201) changed=1; echo "gitlab starred $n" ;; 304) ;; *) echo "gitlab star $n: HTTP $c" ;; esac
+  level=$(body_of "$(gl_api GET "/projects/${GITLAB_GROUP}%2F${n}/notification_settings")" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("level",""))
+except Exception: print("")')
+  if [ "$level" != watch ]; then
+    r=$(gl_api PUT "/projects/${GITLAB_GROUP}%2F${n}/notification_settings?level=watch"); c=$(code_of "$r")
+    [ "$c" = 200 ] && { changed=1; echo "gitlab watching $n"; } || echo "gitlab watch $n: HTTP $c"
+  fi
+  [ "$changed" = 1 ] && sleep "$GITLAB_FOLLOW_PAUSE"
+  return 0
+}
+
 gitlab_default_branch() { # name branch
   [ "$DRY_RUN" = 1 ] && return 0
   local r; r=$(gl_api PUT "/projects/${GITLAB_GROUP}%2F$1" "{\"default_branch\":\"$2\"}")
@@ -219,6 +241,7 @@ while IFS=$'\t' read -r n def; do
   if has_target gitlab; then
     if gitlab_ensure "$n"; then
       push_target "$n" gitlab "https://oauth2@gitlab.com/$GITLAB_GROUP/$n.git" "$def" && gitlab_default_branch "$n" "$def"
+      gitlab_follow "$n"
     else FAILED=1; fi
   fi
   if has_target bitbucket; then
