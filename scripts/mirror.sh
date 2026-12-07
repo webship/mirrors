@@ -179,10 +179,10 @@ push_target() { # name platform url default_branch
     git init -q --bare "$WORK/$n.git"
     git_ -C "$WORK/$n.git" fetch -q --no-tags "https://github.com/$ORG/$n.git" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || { echo "| $n | $p | GitHub fetch failed |" >> "$WORK/table"; return 1; }
   fi
-  local opts=() pipes=
+  local opts=()
   [ "$p" = gitlab ] && opts=(-o ci.skip)
   # A push must not start a Bitbucket pipeline: switch Pipelines off for the push.
-  [ "$p" = bitbucket ] && pipes=$(bitbucket_pipelines "$n" false)
+  [ "$p" = bitbucket ] && bitbucket_pipelines "$n" false > /dev/null
   mapfile -t specs < "$WORK/$n.$p.specs"
   out=$(git_ -C "$WORK/$n.git" push --porcelain "${opts[@]}" "$url" "${specs[@]}" 2>&1); rc=$?
   [ "$p" = bitbucket ] && bitbucket_pipelines "$n" true > /dev/null
