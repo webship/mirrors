@@ -15,6 +15,7 @@
 #   ROTATE                repos per rotation run (default 1)
 #   EVERY                 run the rotation only every EVERY-th day (default 1)
 #   WAIT                  1 = wait for each pipeline and fail when one fails
+#   REF                   a branch to run instead of each repo's default branch (with REPOS)
 #   GITLAB_TOKEN, BITBUCKET_TOKEN, BITBUCKET_EMAIL, GH_TOKEN, ORG,
 #   GITLAB_GROUP, BITBUCKET_WORKSPACE, PATTERN   as in mirror.sh
 
@@ -29,6 +30,7 @@ REPOS=${REPOS:-}
 ROTATE=${ROTATE:-1}
 EVERY=${EVERY:-1}
 WAIT=${WAIT:-0}
+REF=${REF:-}
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 
 WORK=$(mktemp -d)
@@ -90,6 +92,7 @@ fi
 { echo "| Repo | Platform | Pipeline | Result |"; echo "| --- | --- | --- | --- |"; } > "$WORK/table"
 FAILED=0
 while IFS=$'\t' read -r n def; do
+  [ -n "$REF" ] && def=$REF
   if [ "$PLATFORM" = gitlab ]; then
     r=$(api POST "/projects/${GITLAB_GROUP}%2F${n}/pipeline" "{\"ref\":\"$def\"}")
     id=$(body_of "$r" | field id); url=$(body_of "$r" | field web_url)
