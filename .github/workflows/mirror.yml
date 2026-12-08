@@ -1,0 +1,55 @@
+name: mirror
+
+# Copies the Webship repos from GitHub to gitlab.com and bitbucket.org.
+# See README.md: push, never delete; tags and release branches never forced.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: 'Repo names, space-separated (empty: every matching repo)'
+        required: false
+        default: ''
+      targets:
+        description: 'Targets'
+        required: false
+        default: 'gitlab bitbucket'
+      dry_run:
+        description: 'Only report what would change'
+        type: boolean
+        default: false
+  pull_request:
+    branches: ['1.0.x']
+
+permissions:
+  contents: read
+
+# One mirror run at a time; a scheduled run waits for a run started by hand.
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}
+          BITBUCKET_TOKEN: ${{ secrets.MIRROR_BITBUCKET_TOKEN }}
+          BITBUCKET_EMAIL: ${{ secrets.MIRROR_BITBUCKET_EMAIL }}
+          GITLAB_GROUP: ${{ vars.MIRROR_GITLAB_GROUP || 'webship' }}
+          BITBUCKET_WORKSPACE: ${{ vars.MIRROR_BITBUCKET_WORKSPACE || 'webshipco' }}
+          # A pull request only reports, for the three pilot repos.
+          REPOS: ${{ github.event_name == 'pull_request' && 'webship-js drupal-core-steps workspace-wordpress' || inputs.repos }}
+          TARGETS: ${{ inputs.targets || vars.MIRROR_TARGETS || 'gitlab bitbucket' }}
+          DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '1' || '0' }}
+        run: bash scripts/mirror.sh

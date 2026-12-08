@@ -1,0 +1,36 @@
+# Shared GitLab CI template for the Webship repos mirrored on gitlab.com.
+#
+# A repo includes it from gitlab.com/webship/mirrors and names its npm scripts in
+# WEBSHIP_CHECKS (see ci/templates/gitlab-ci.yml). GitHub is the main repo of
+# every project; this is a second, light check of the mirror.
+#
+# Pipelines run only on a schedule, by hand ("Run pipeline") or through the API,
+# never on a push: the free compute minutes are shared by every Webship repo on
+# gitlab.com. github.com/webship/mirrors starts them in turn.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/
+    - when: never
+
+variables:
+  WEBSHIP_CHECKS: "test"
+  WEBSHIP_NODE: "24"
+  # No browser is downloaded: the checks are lint, unit tests and dry runs.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  FORCE_COLOR: "1"
+
+checks:
+  image: node:${WEBSHIP_NODE}
+  timeout: 10 minutes
+  interruptible: true
+  cache:
+    key: npm-node-${WEBSHIP_NODE}
+    paths:
+      - .npm/
+  script:
+    - node --version && npm --version
+    - if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+    - for check in $WEBSHIP_CHECKS; do echo "\$ npm run $check"; npm run "$check" || exit 1; done
+    - git ls-files -z '*.sh' | xargs -0 -r -n1 bash -n
